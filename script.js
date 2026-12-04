@@ -1,7 +1,9 @@
 'use strict';
 
 const STORAGE_KEY = 'student-management-system.students.v1';
+const UPDATES_STORAGE_KEY = 'student-management-system.updates.v1';
 const AVAILABLE_COURSES = 6;
+const MAX_UPDATES = 6;
 
 const studentForm = document.getElementById('student-form');
 const studentList = document.getElementById('student-list');
@@ -11,10 +13,13 @@ const editingIdInput = document.getElementById('editing-id');
 const submitButton = document.getElementById('submit-button');
 const cancelEditButton = document.getElementById('cancel-edit');
 const toast = document.getElementById('toast');
+const latestUpdatesList = document.getElementById('latest-updates-list');
+const updatesCountBadge = document.getElementById('updates-count');
 const sidebar = document.getElementById('sidebar');
 const sidebarBackdrop = document.getElementById('sidebar-backdrop');
 const menuToggle = document.getElementById('menu-toggle');
 let students = loadStudents();
+let studentUpdates = loadUpdates();
 let toastTimeout;
 
 function loadStudents() {
@@ -52,6 +57,190 @@ function saveStudents() {
   }
 }
 
+function loadUpdates() {
+  try {
+    const savedUpdates = localStorage.getItem(UPDATES_STORAGE_KEY);
+    if (!savedUpdates) return [];
+
+    const parsedUpdates = JSON.parse(savedUpdates);
+    if (!Array.isArray(parsedUpdates)) return [];
+
+    return parsedUpdates.filter((item) =>
+      item &&
+      typeof item.type === 'string' &&
+      typeof item.title === 'string' &&
+      typeof item.description === 'string' &&
+      typeof item.meta === 'string' &&
+      typeof item.timestamp === 'string'
+    ).slice(0, MAX_UPDATES);
+  } catch (error) {
+    console.error('Unable to load student updates:', error);
+    return [];
+  }
+}
+
+function saveUpdates() {
+  try {
+    localStorage.setItem(UPDATES_STORAGE_KEY, JSON.stringify(studentUpdates));
+  } catch (error) {
+    console.error('Unable to save student updates:', error);
+  }
+}
+
+function getInitials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'ST';
+  return parts.slice(0, 2).map((part) => part.charAt(0)).join('');
+}
+
+function formatUpdateTime(isoString) {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'Recently';
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  }).format(date);
+}
+
+function recordStudentUpdate(type, student) {
+  const labels = {
+    added: `Enrolled in ${student.course} · ${student.year}`,
+    updated: `Profile updated for ${student.course} · ${student.year}`,
+    deleted: `Removed from ${student.course} (${student.year})`
+  };
+
+  const entry = {
+    type,
+    title: student.name,
+    description: labels[type] || `${student.course} · ${student.year}`,
+    meta: student.studentId,
+    initials: getInitials(student.name),
+    timestamp: new Date().toISOString()
+  };
+
+  studentUpdates = [entry, ...studentUpdates].slice(0, MAX_UPDATES);
+  saveUpdates();
+}
+
+function getDisplayUpdates() {
+  if (studentUpdates.length > 0) return studentUpdates;
+
+  if (students.length > 0) {
+    return students.slice(-MAX_UPDATES).reverse().map((student) => ({
+      type: 'added',
+      title: student.name,
+      description: `Enrolled in ${student.course} · ${student.year}`,
+      meta: student.studentId,
+      initials: getInitials(student.name),
+      timestamp: ''
+    }));
+  }
+
+  return [
+    {
+      type: 'info',
+      title: 'Welcome to the Student Portal',
+      description: 'Add your first student record below to begin tracking enrollment updates here.',
+      meta: 'Getting started',
+      initials: 'SM',
+      timestamp: ''
+    },
+    {
+      type: 'added',
+      title: '6 Academic Programs Ready',
+      description: 'Computer Science, IT, Business, Data Science, Engineering, and Psychology are active.',
+      meta: 'Course catalog',
+      initials: '6C',
+      timestamp: ''
+    },
+    {
+      type: 'updated',
+      title: 'Auto-Save Enabled',
+      description: 'New additions, profile edits, and deletions update your dashboard and records instantly.',
+      meta: 'Local storage',
+      initials: 'OK',
+      timestamp: ''
+    }
+  ];
+}
+
+function renderLatestUpdates() {
+  if (!latestUpdatesList) return;
+
+  const updatesToShow = getDisplayUpdates();
+  const tagLabels = {
+    added: 'New Enrollment',
+    updated: 'Record Updated',
+    deleted: 'Record Removed',
+    info: 'Portal Status'
+  };
+
+  latestUpdatesList.replaceChildren();
+
+  updatesToShow.forEach((item) => {
+    const type = tagLabels[item.type] ? item.type : 'info';
+    const card = document.createElement('article');
+    card.className = 'update-card';
+
+    const top = document.createElement('div');
+    top.className = 'update-card-top';
+
+    const tag = document.createElement('span');
+    tag.className = `update-tag update-tag-${type}`;
+    tag.textContent = tagLabels[type];
+
+    const time = document.createElement('span');
+    time.className = 'update-time';
+    time.textContent = item.timestamp ? formatUpdateTime(item.timestamp) : 'Active';
+
+    top.append(tag, time);
+
+    const body = document.createElement('div');
+    body.className = 'update-body';
+
+    const avatar = document.createElement('span');
+    avatar.className = `update-avatar avatar-${type}`;
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = item.initials || getInitials(item.title);
+
+    const info = document.createElement('div');
+    info.className = 'update-info';
+
+    const heading = document.createElement('h3');
+    heading.textContent = item.title;
+
+    const description = document.createElement('p');
+    description.textContent = item.description;
+
+    info.append(heading, description);
+    body.append(avatar, info);
+
+    const meta = document.createElement('div');
+    meta.className = 'update-meta';
+
+    const chip = document.createElement('span');
+    chip.className = 'update-chip';
+    chip.textContent = item.meta;
+
+    const source = document.createElement('span');
+    source.textContent = studentUpdates.length > 0
+      ? 'Recent activity'
+      : (students.length > 0 ? 'Current record' : 'Dashboard highlight');
+
+    meta.append(chip, source);
+    card.append(top, body, meta);
+    latestUpdatesList.append(card);
+  });
+
+  if (updatesCountBadge) {
+    updatesCountBadge.textContent = studentUpdates.length > 0
+      ? `${studentUpdates.length} recent ${studentUpdates.length === 1 ? 'update' : 'updates'}`
+      : 'Live feed';
+  }
+}
+
 function showToast(message, isError) {
   window.clearTimeout(toastTimeout);
   toast.textContent = message;
@@ -64,6 +253,7 @@ function updateDashboard() {
   document.getElementById('total-students').textContent = String(students.length);
   document.getElementById('total-courses').textContent = String(AVAILABLE_COURSES);
   document.getElementById('active-students').textContent = String(students.length);
+  renderLatestUpdates();
 }
 
 function createCell(text, className) {
@@ -211,6 +401,7 @@ studentForm.addEventListener('submit', (event) => {
     return;
   }
 
+  recordStudentUpdate(editingId ? 'updated' : 'added', student);
   resetForm();
   renderStudents();
   showToast(editingId ? 'Student details updated.' : 'Student added successfully.');
@@ -235,6 +426,7 @@ studentList.addEventListener('click', (event) => {
       students = previousStudents;
       return;
     }
+    recordStudentUpdate('deleted', student);
     if (editingIdInput.value === student.id) resetForm();
     renderStudents();
     showToast('Student record deleted.');
